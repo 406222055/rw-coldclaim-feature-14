@@ -88,6 +88,7 @@
                   <option value="approved">已通过</option>
                   <option value="rejected">已驳回</option>
                   <option value="more_info">补充资料</option>
+                  <option value="reapplied">已重申</option>
                 </select>
                 <select id="eventFilter" aria-label="异常类型筛选">
                   <option value="">全部类型</option>
@@ -120,6 +121,7 @@
           </div>
         </div>
         <p class="description"></p>
+        <div class="original-summary" hidden></div>
         <div class="details"></div>
         <form class="resolve-form">
           <select name="status" aria-label="处理结果">
@@ -131,8 +133,41 @@
           <input name="handlerNote" maxlength="300" placeholder="处理说明" required>
           <button type="submit">保存处理</button>
         </form>
+        <div class="reapply-block"></div>
       </article>
     </template>
+
+    <div id="reapplyModal" class="modal" hidden>
+      <div class="modal-backdrop" data-close-modal></div>
+      <div class="modal-panel">
+        <div class="modal-head">
+          <h3>修改后重申</h3>
+          <button type="button" class="modal-close" data-close-modal aria-label="关闭">×</button>
+        </div>
+        <form id="reapplyForm" class="reapply-form">
+          <input type="hidden" name="claimId">
+          <div class="reapply-original">
+            <p><strong>原申请编号：</strong><span id="origClaimId"></span></p>
+            <p><strong>原申诉金额：</strong><span id="origAmount"></span></p>
+            <p><strong>原异常说明：</strong></p>
+            <p id="origDescription" class="orig-desc"></p>
+          </div>
+          <label>
+            <span>申诉金额（可修改）</span>
+            <input name="requestedAmount" type="number" min="1" max="100000" step="0.01" required>
+          </label>
+          <label class="full">
+            <span>异常说明（可修改，8-500字）</span>
+            <textarea name="description" rows="4" minlength="8" maxlength="500" required></textarea>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="secondary-action" data-close-modal>取消</button>
+            <button type="submit" class="primary-action">提交重申</button>
+          </div>
+          <p id="reapplyMessage" class="message" role="status"></p>
+        </form>
+      </div>
+    </div>
 
     <script src="./app.js"></script>
   </body>

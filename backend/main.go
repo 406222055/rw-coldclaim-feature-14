@@ -28,6 +28,7 @@ var (
 		"approved":  true,
 		"rejected":  true,
 		"more_info": true,
+		"reapplied": true,
 	}
 )
 
@@ -45,6 +46,9 @@ type Claim struct {
 	HandlerNote        string  `json:"handlerNote"`
 	CreatedAt          string  `json:"createdAt"`
 	UpdatedAt          string  `json:"updatedAt"`
+	OriginalClaimID    string  `json:"originalClaimId,omitempty"`
+	Reapplied          bool    `json:"reapplied,omitempty"`
+	Archived           bool    `json:"archived,omitempty"`
 }
 
 type createClaimRequest struct {
@@ -61,6 +65,11 @@ type resolveClaimRequest struct {
 	Status         string  `json:"status"`
 	ApprovedAmount float64 `json:"approvedAmount"`
 	HandlerNote    string  `json:"handlerNote"`
+}
+
+type reapplyClaimRequest struct {
+	RequestedAmount float64 `json:"requestedAmount"`
+	Description     string  `json:"description"`
 }
 
 type claimStore struct {
@@ -132,17 +141,32 @@ func (s *claimStore) claimsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *claimStore) claimHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/claims/")
-	id = strings.TrimSpace(id)
-	if id == "" || strings.Contains(id, "/") {
+	path := strings.TrimPrefix(r.URL.Path, "/api/claims/")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
 		writeError(w, http.StatusNotFound, "claim not found")
 		return
 	}
-	s.resolveClaim(w, r, id)
+	id := parts[0]
+
+	if len(parts) == 1 {
+		switch r.Method {
+		case http.MethodGet:
+			s.getClaim(w, r, id)
+		case http.MethodPatch:
+			s.resolveClaim(w, r, id)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+
+	if len(parts) == 2 && parts[1] == "reapply" && r.Method == http.MethodPost {
+		s.reapplyClaim(w, r, id)
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "claim not found")
 }
 
 func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +184,7 @@ func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	var result []Claim
+	var result []any
 	for _, claim := range s.claims {
 		if status != "" && claim.Status != status {
 			continue
@@ -168,10 +192,46 @@ func (s *claimStore) listClaims(w http.ResponseWriter, r *http.Request) {
 		if eventType != "" && claim.EventType != eventType {
 			continue
 		}
-		result = append(result, claim)
+		item := map[string]any{
+			"id":                 claim.ID,
+			"shipmentNo":         claim.ShipmentNo,
+			"storeName":          claim.StoreName,
+			"contactName":        claim.ContactName,
+			"eventType":          claim.EventType,
+			"temperatureCelsius": claim.TemperatureCelsius,
+			"requestedAmount":    claim.RequestedAmount,
+			"description":        claim.Description,
+			"status":             claim.Status,
+			"approvedAmount":     claim.ApprovedAmount,
+			"handlerNote":        claim.HandlerNote,
+			"createdAt":          claim.CreatedAt,
+			"updatedAt":          claim.UpdatedAt,
+			"originalClaimId":    claim.OriginalClaimID,
+			"reapplied":          claim.Reapplied,
+			"archived":           claim.Archived,
+		}
+		if claim.OriginalClaimID != "" {
+			for _, orig := range s.claims {
+				if orig.ID == claim.OriginalClaimID {
+					item["originalClaim"] = map[string]any{
+						"id":              orig.ID,
+						"shipmentNo":      orig.ShipmentNo,
+						"storeName":       orig.StoreName,
+						"requestedAmount": orig.RequestedAmount,
+						"description":     orig.Description,
+						"status":          orig.Status,
+						"handlerNote":     orig.HandlerNote,
+						"approvedAmount":  orig.ApprovedAmount,
+						"createdAt":       orig.CreatedAt,
+					}
+					break
+				}
+			}
+		}
+		result = append(result, item)
 	}
 	sort.Slice(result, func(i, j int) bool {
-		return result[i].CreatedAt > result[j].CreatedAt
+		return result[i].(map[string]any)["createdAt"].(string) > result[j].(map[string]any)["createdAt"].(string)
 	})
 	writeJSON(w, http.StatusOK, result)
 }
@@ -259,6 +319,133 @@ func (s *claimStore) resolveClaim(w http.ResponseWriter, r *http.Request, id str
 	writeError(w, http.StatusNotFound, "claim not found")
 }
 
+func (s *claimStore) getClaim(w http.ResponseWriter, r *http.Request, id string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, claim := range s.claims {
+		if claim.ID == id {
+			result := map[string]any{
+				"id":                 claim.ID,
+				"shipmentNo":         claim.ShipmentNo,
+				"storeName":          claim.StoreName,
+				"contactName":        claim.ContactName,
+				"eventType":          claim.EventType,
+				"temperatureCelsius": claim.TemperatureCelsius,
+				"requestedAmount":    claim.RequestedAmount,
+				"description":        claim.Description,
+				"status":             claim.Status,
+				"approvedAmount":     claim.ApprovedAmount,
+				"handlerNote":        claim.HandlerNote,
+				"createdAt":          claim.CreatedAt,
+				"updatedAt":          claim.UpdatedAt,
+				"originalClaimId":    claim.OriginalClaimID,
+				"reapplied":          claim.Reapplied,
+				"archived":           claim.Archived,
+			}
+			if claim.OriginalClaimID != "" {
+				for _, orig := range s.claims {
+					if orig.ID == claim.OriginalClaimID {
+						result["originalClaim"] = map[string]any{
+							"id":              orig.ID,
+							"shipmentNo":      orig.ShipmentNo,
+							"storeName":       orig.StoreName,
+							"requestedAmount": orig.RequestedAmount,
+							"description":     orig.Description,
+							"status":          orig.Status,
+							"handlerNote":     orig.HandlerNote,
+							"approvedAmount":  orig.ApprovedAmount,
+							"createdAt":       orig.CreatedAt,
+						}
+						break
+					}
+				}
+			}
+			writeJSON(w, http.StatusOK, result)
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "claim not found")
+}
+
+func (s *claimStore) reapplyClaim(w http.ResponseWriter, r *http.Request, id string) {
+	var req reapplyClaimRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	req.Description = strings.TrimSpace(req.Description)
+	if req.RequestedAmount <= 0 || req.RequestedAmount > 100000 {
+		writeError(w, http.StatusBadRequest, "requested amount must be between 0 and 100000")
+		return
+	}
+	if len(req.Description) < 8 || len(req.Description) > 500 {
+		writeError(w, http.StatusBadRequest, "description must be 8 to 500 characters")
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var originalClaim *Claim
+	for i := range s.claims {
+		if s.claims[i].ID == id {
+			originalClaim = &s.claims[i]
+			break
+		}
+	}
+	if originalClaim == nil {
+		writeError(w, http.StatusNotFound, "原申请不存在，无法重申")
+		return
+	}
+	if originalClaim.Archived {
+		writeError(w, http.StatusBadRequest, "原申请已归档，无法重申")
+		return
+	}
+	if originalClaim.Status != "rejected" {
+		writeError(w, http.StatusBadRequest, "仅已驳回的申请可重申")
+		return
+	}
+	if originalClaim.Reapplied || originalClaim.Status == "reapplied" {
+		writeError(w, http.StatusBadRequest, "该申请已重申，不可再次重申")
+		return
+	}
+
+	now := time.Now().Format(time.RFC3339)
+	newClaim := Claim{
+		ID:                 nextClaimID(now, len(s.claims)+1),
+		ShipmentNo:         originalClaim.ShipmentNo + "-R",
+		StoreName:          originalClaim.StoreName,
+		ContactName:        originalClaim.ContactName,
+		EventType:          originalClaim.EventType,
+		TemperatureCelsius: originalClaim.TemperatureCelsius,
+		RequestedAmount:    req.RequestedAmount,
+		Description:        req.Description,
+		Status:             "pending",
+		ApprovedAmount:     0,
+		HandlerNote:        "",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		OriginalClaimID:    originalClaim.ID,
+	}
+
+	for i := range s.claims {
+		if s.claims[i].ID == originalClaim.ID {
+			s.claims[i].Status = "reapplied"
+			s.claims[i].Reapplied = true
+			s.claims[i].UpdatedAt = now
+			break
+		}
+	}
+
+	s.claims = append(s.claims, newClaim)
+	if err := s.saveLocked(); err != nil {
+		writeError(w, http.StatusInternalServerError, "save claim failed")
+		return
+	}
+	writeJSON(w, http.StatusCreated, newClaim)
+}
+
 func validateCreateRequest(req createClaimRequest) error {
 	if len(req.ShipmentNo) < 4 || len(req.ShipmentNo) > 40 {
 		return errors.New("shipment number must be 4 to 40 characters")
@@ -285,7 +472,7 @@ func validateCreateRequest(req createClaimRequest) error {
 }
 
 func validateResolveRequest(req resolveClaimRequest) error {
-	if !validStatuses[req.Status] || req.Status == "pending" {
+	if !validStatuses[req.Status] || req.Status == "pending" || req.Status == "reapplied" {
 		return errors.New("status must be approved, rejected, or more_info")
 	}
 	if req.HandlerNote == "" || len(req.HandlerNote) > 300 {
