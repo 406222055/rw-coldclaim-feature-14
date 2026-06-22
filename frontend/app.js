@@ -119,9 +119,12 @@ function renderClaims() {
 
     const reapplyBlock = node.querySelector(".reapply-block");
     if (claim.status === "rejected") {
+      const hasBeenReapplied = state.claims.some((c) => c.originalClaimId === claim.id);
       if (claim.archived) {
         reapplyBlock.innerHTML = `<p class="reapply-hint muted">原申请已归档，无法重申</p>`;
-      } else if (claim.reapplied || claim.status === "reapplied") {
+      } else if (claim.originalClaimId) {
+        reapplyBlock.innerHTML = `<p class="reapply-hint muted">该申请由重申产生，不可再次重申</p>`;
+      } else if (claim.reapplied || claim.status === "reapplied" || hasBeenReapplied) {
         reapplyBlock.innerHTML = `<p class="reapply-hint muted">该申请已重申，不可再次重申</p>`;
       } else {
         const btn = document.createElement("button");

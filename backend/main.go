@@ -406,8 +406,23 @@ func (s *claimStore) reapplyClaim(w http.ResponseWriter, r *http.Request, id str
 		writeError(w, http.StatusBadRequest, "仅已驳回的申请可重申")
 		return
 	}
+	if originalClaim.OriginalClaimID != "" {
+		writeError(w, http.StatusBadRequest, "该申请由重申产生，不可再次重申")
+		return
+	}
 	if originalClaim.Reapplied || originalClaim.Status == "reapplied" {
 		writeError(w, http.StatusBadRequest, "该申请已重申，不可再次重申")
+		return
+	}
+
+	var reapplyCount int
+	for _, c := range s.claims {
+		if c.OriginalClaimID == originalClaim.ID {
+			reapplyCount++
+		}
+	}
+	if reapplyCount > 0 {
+		writeError(w, http.StatusBadRequest, "同一原始申请最多只能重申一次")
 		return
 	}
 
